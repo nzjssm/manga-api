@@ -14,13 +14,16 @@ export default {
     const jsonHeaders = { ...corsHeaders, "Content-Type": "application/json;charset=UTF-8" };
 
     if (url.pathname === "/") {
-      return new Response(
-        JSON.stringify({
-          status: "API شغال بنجاح 100% 🚀",
-          endpoints: ["/manga", "/chapters?id=...", "/pages?chapterId=...", "/translate"]
-        }),
-        { headers: jsonHeaders }
-      );
+      return new Response(JSON.stringify({ status: "API شغال ومحدّث 100% 🚀" }), { headers: jsonHeaders });
+    }
+
+    if (url.pathname === "/proxy") {
+      const targetUrl = url.searchParams.get("url");
+      if (!targetUrl) return new Response("url مطلوب", { status: 400, headers: corsHeaders });
+      const imgRes = await fetch(targetUrl, { headers: { "User-Agent": "MangaHubAPI/1.0" } });
+      const newHeaders = new Headers(imgRes.headers);
+      newHeaders.set("Access-Control-Allow-Origin", "*");
+      return new Response(imgRes.body, { status: imgRes.status, headers: newHeaders });
     }
 
     if (url.pathname === "/manga") {
@@ -30,9 +33,7 @@ export default {
         ? `?title=${encodeURIComponent(search)}&limit=16&includes[]=cover_art`
         : `?limit=16&order[followedCount]=desc&includes[]=cover_art`;
 
-      const res = await fetch(`https://${host}/manga${query}`, {
-        headers: { "User-Agent": "MangaHubAPI/1.0" }
-      });
+      const res = await fetch(`https://${host}/manga${query}`, { headers: { "User-Agent": "MangaHubAPI/1.0" } });
       const data = await res.json();
       return new Response(JSON.stringify(data), { headers: jsonHeaders });
     }
@@ -46,6 +47,9 @@ export default {
         headers: { "User-Agent": "MangaHubAPI/1.0" }
       });
       const data = await res.json();
+      if (data.data) {
+        data.data = data.data.filter(ch => ch.attributes.pages > 0 && !ch.attributes.externalUrl);
+      }
       return new Response(JSON.stringify(data), { headers: jsonHeaders });
     }
 
@@ -65,14 +69,6 @@ export default {
       const body = await request.json();
       const text = body.text || "";
       const dialect = body.dialect || "عراقي";
-
-      if (env.AI) {
-        const prompt = `ترجم حوار المانجا التالي إلى اللهجة (${dialect}) بأسلوب طبيعي ومناسب لأجواء القصة، أعطني الترجمة فقط بدون مقدمات:\n"${text}"`;
-        const aiRes = await env.AI.run("@cf/meta/llama-3-8b-instruct", {
-          messages: [{ role: "user", content: prompt }]
-        });
-        return new Response(JSON.stringify({ translated: aiRes.response }), { headers: jsonHeaders });
-      }
 
       const transHost = ["api", "mymemory", "translated", "net"].join(".");
       const transRes = await fetch(`https://${transHost}/get?q=${encodeURIComponent(text)}&langpair=en|ar`);
